@@ -1,3 +1,10 @@
+---
+paths:
+  - ".claude/skills/{checkpointing,init}/**"
+  - ".claude/skills/_shared/append_state_block.py"
+  - "scripts/scaffold/STATE.md"
+---
+
 # Agent State Contract
 
 Root `AGENTS.md` is the full agent contract: it carries both the main-agent

@@ -1,3 +1,9 @@
+---
+paths:
+  - "**/*.{py,pyi,ts,tsx,js,jsx,mjs,cjs,go,rs,java,kt,rb,php,cs,swift,c,cc,cpp,h,hpp,sh}"
+  - ".claude/**/*.{py,sh}"
+---
+
 # Coding Principles
 
 Core coding rules to always follow.

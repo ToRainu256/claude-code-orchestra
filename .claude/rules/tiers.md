@@ -1,3 +1,12 @@
+---
+paths:
+  - ".claude/agents/**"
+  - ".claude/skills/_shared/models.{json,py}"
+  - ".codex/**"
+  - ".agents/**"
+  - ".claude/docs/change_main.md"
+---
+
 # Agent Tier Definitions
 
 Three stable tiers for multi-agent orchestration. Tier IDs are permanent

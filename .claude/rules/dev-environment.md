@@ -1,3 +1,14 @@
+---
+paths:
+  - "**/pyproject.toml"
+  - "uv.lock"
+  - "**/requirements*.txt"
+  - ".python-version"
+  - "ruff.toml"
+  - ".pre-commit-config.yaml"
+  - ".claude/skills/_shared/verify.sh"
+---
+
 # Development Environment
 
 Project development environment and toolchain.

@@ -1,4 +1,15 @@
+---
+paths:
+  - ".claude/agents/**"
+  - ".claude/hooks/agent-router.py"
+  - ".claude/skills/_shared/{cli_consult,codex_consult,verify_delegation}.py"
+  - ".claude/docs/CODEX_HANDOFF_PLAYBOOK.md"
+---
+
 # Delegation-First Rule
+
+> This is the long form. The always-loaded core lives in root `AGENTS.md`
+> `## Routing Policy`; this file loads only for the paths named above.
 
 **The main agent's default answer to "who does this work?" is *not me*.**
 

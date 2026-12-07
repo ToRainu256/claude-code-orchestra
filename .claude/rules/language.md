@@ -1,4 +1,14 @@
+---
+paths:
+  - "GUIDE.md"
+  - ".claude/checkpoints/**"
+  - ".claude/skills/catchup/references/**"
+---
+
 # Shared Language Rule
+
+> This is the long form. The always-loaded core lives in root `AGENTS.md`
+> `## Language Protocol`; this file loads only for the paths named above.
 
 The normative language policy lives in `AGENTS.md` under
 `## Language Protocol`. Every runtime must apply that shared policy to its
