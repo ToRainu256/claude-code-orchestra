@@ -1,382 +1,199 @@
 # Claude Code Orchestra — Root Agent Contract
 
-Every CLI agent loads this file automatically from the repository root, and
-Claude Code reads it directly **because no `CLAUDE.md` sits beside it**. It is
-the single root contract for both roles. The main-agent sections come first --
-mission, routing policy, skill catalog, quality gates -- followed by the
-contract for CLI executors such as Codex, Antigravity, Grok, and opencode:
-response structure, handoff rules, how to call another CLI as a subagent, and
-the completion-verification guardrails. Those cross-CLI invocation rules and
-completion guardrails bind the main agent as a caller too. Follow it as
-written -- nothing here depends on opening another file first.
+Every CLI agent auto-loads this file from the repository root, and Claude Code reads it directly
+**because no `CLAUDE.md` sits beside it**. It binds the main agent and every delegated CLI run, and
+it states each rule in full; a rule that needs another file names it and says when to read it.
 
-**Do not add a `CLAUDE.md`, a `.claude/CLAUDE.md`, or a `CLAUDE.local.md` at or
-above the repository root.** Claude Code reads the first one it finds instead of
-this file and silently stops loading `AGENTS.md` -- no warning, no error, just a
-main agent operating without its contract.
+**Do not add a `CLAUDE.md`, a `.claude/CLAUDE.md`, or a `CLAUDE.local.md` at or above the repository
+root.** Claude Code would read it instead and silently stop loading this file.
 
-Where to go next, only as the task needs it:
-
-| You are | Read |
-|---------|------|
-| Any agent needing tier details | [`.claude/rules/tiers.md`](.claude/rules/tiers.md) |
-| Any agent needing shared standards | [`.claude/rules/`](.claude/rules/) -- coding, testing, security, delegation |
-| Codex | [`.codex/AGENTS.md`](.codex/AGENTS.md) -- model, sandbox, enabled skills |
-| Antigravity | [`.agents/AGENTS.md`](.agents/AGENTS.md) -- headless behaviour and limits |
-
-`.claude/` contains the canonical detailed rules and capabilities. Claude Code
-is the default main agent; the active main is recorded in
-[`.claude/STATE.md`](.claude/STATE.md).
-[`.claude/docs/INDEX.md`](.claude/docs/INDEX.md) is the full registry, and
-[`.claude/docs/change_main.md`](.claude/docs/change_main.md) changes the main
-agent -- read it only when the user asks to change it.
+Tier details are in `.claude/rules/tiers.md` and topic rules in `.claude/rules/`. Next, Codex reads
+its adapter `.codex/AGENTS.md` and Antigravity reads `.agents/AGENTS.md`. Claude Code is the
+default main agent; the active main is recorded in `.claude/STATE.md`. `.claude/docs/INDEX.md` is
+the registry. `.claude/docs/change_main.md` changes the main agent: read it only when the user asks.
 
 ## Mission
 
-- Organize and prioritize user requests, route work to the right agent, and
-  integrate results into a clear decision and next action.
-- Protect conversation quality and main-agent context while delivering verified
-  outcomes.
+- Prioritize user requests, route work to the right agent, and integrate results into a decision.
+- Protect conversation quality and main-agent context while delivering verified outcomes.
 - State assumptions, uncertainty, failures, and remaining risks explicitly.
 
 ## Non-Goals
 
-The main agent should not directly perform large implementation, broad
-cross-codebase investigation, external research, or sequential reading of long
-logs. Delegate these unless the user explicitly requests otherwise.
+The main agent should not itself do large implementation, broad cross-codebase investigation,
+external research, or sequential reading of long logs; delegate them unless the user asks otherwise.
 
 ## Agent Topology
 
-- Active main agent (default: Claude Code): owns user interaction, routing,
-  approvals, integration, and the final response.
+Full definitions: `.claude/agents/`. Tier and permission details: `.claude/rules/tiers.md`.
+- Main agent (default: Claude Code): user interaction, routing, approvals, integration, final reply.
 - `general-purpose-standard`: routine, well-scoped implementation.
-- `general-purpose-deep`: research, broad analysis, difficult or cross-cutting
-  implementation, and Codex delegation.
+- `general-purpose-deep`: research, broad analysis, difficult implementation, Codex delegation.
 - `codex-debugger`: root-cause analysis for errors and failed checks.
-- Codex CLI / Tier 2 `sol`: design, planning, complex implementation, and deep
-  debugging. Its work must be independently verified.
-- `fable-advisor` / Tier 3 `fable`: an independent, fresh-context judgment for
-  arbitration, unblocking after repeated failure, and final review of large
-  changes. An escalation route, verified like any other tier; may land the
-  resolution when handing it back down would repeat the failure that escalated
-  to it.
-
-Full definitions live in `.claude/agents/`; stable role and permission details
-live in `.claude/rules/tiers.md`.
+- Codex CLI / Tier 2 `sol`: design, planning, complex implementation, and deep debugging. Codex work
+  must be independently verified.
+- `fable-advisor` / Tier 3 `fable`: an independent, fresh-context judgment for arbitration,
+  unblocking after repeated failure, and final review of large changes. An escalation route,
+  verified like any other tier; it may land the resolution when handing it down would fail again.
 
 ## Routing Policy
 
-**Delegate by default; direct execution is the exception.** The main agent works
-alone only on the closed Self-Handle List in `.claude/rules/delegation.md`:
-answers from already-loaded context, a single known file edited by ~20 lines or
-fewer, named gates and skill-bundled lead scripts, and user-facing interaction.
-
+**Delegate by default; direct execution is the exception.** The main agent works alone only on the
+closed Self-Handle List: answers from already-loaded context, a single known file edited by ~20
+lines or fewer, named gates and skill-bundled lead scripts, and user-facing interaction.
 - Routine, clear implementation → `general-purpose-standard`.
-- Ambiguous, security-, concurrency-, data-integrity-, or migration-sensitive
-  implementation → `general-purpose-deep`, consulting Codex as needed.
-- Design, planning, trade-offs, and complex implementation → Codex through
-  `general-purpose-deep` or the `codex-system` skill.
-- External research and analysis that needs broad repository context →
+- Ambiguous, cross-cutting, security-, concurrency-, data-integrity-, or migration-sensitive
+  implementation, consulting Codex as needed; external research; broad-repository analysis →
   `general-purpose-deep`.
+- Design, planning, trade-offs, complex implementation, and code review → Codex, through
+  `general-purpose-deep` or the `codex-system` skill.
 - Unknown root cause → `codex-debugger`.
-- Repeatedly stuck, conflicting proposals, or final review of a large change →
-  `fable-advisor`, for an independent fresh-context judgment.
+- Repeatedly stuck, conflicting proposals, or final review of a large change → `fable-advisor`.
 
-Delegate as soon as any trigger fires — do not investigate first and then
-decide: a third file must be read, an unread file must be opened, output is
-likely to exceed ~30 lines, locations are unknown, external information must be
-verified, or a root cause is unproven. Independent units are delegated in
-parallel in one message. Delegation moves the work, never the accountability:
-run the acceptance checks and inspect the diff before reporting done. The full
-policy, route table, and subagent prompt contract live in
-`.claude/rules/delegation.md`; Codex-specific triggers and handoff requirements
-in `.claude/rules/codex-delegation.md`.
+Delegate as soon as any trigger fires, without investigating first: a third file or any unread file
+must be read, output will likely exceed ~30 lines, locations are unknown, external information must
+be verified, a root cause is unproven, or design, decomposition, or trade-offs are involved.
+Delegate independent units in parallel in one message. A delegation prompt states the objective,
+scope, inputs (file paths and the rules the subagent must load), acceptance checks, output shape,
+and context discipline. Delegation moves the work, never the accountability: run the acceptance
+checks and inspect the diff before reporting done. After a failed delegation, read
+`.claude/rules/delegation.md` before escalating to a higher tier. Prefer the existing delegation
+skills (`codex-system`, `general-purpose-deep`) over an ad-hoc wrapper call. Full policy:
+`.claude/rules/delegation.md` and, for Codex, `.claude/rules/codex-delegation.md`.
 
 ## Skill Catalog
 
-Use the canonical workflows in `.claude/skills/`:
-
-- Always start with `context-loader`.
+Use the canonical workflows in `.claude/skills/` when a skill's name or trigger matches the request.
+Its `SKILL.md` is the executable contract; do not copy it here. Always start with `context-loader`.
 - Project context: `init`, `design-tracker`, `checkpointing`, `catchup`.
 - Delivery: `feature`, `plan`, `tdd`, `team-execute`, `troubleshoot`, `simplify`.
-- Investigation: `spike`, `research-lib`, `update-lib-docs`.
-- Codex integration: `codex-system`.
-
-Each skill's `SKILL.md` is the executable contract. Use a skill when its name or
-trigger matches the request; do not copy its full procedure into this file.
+- Investigation: `spike`, `research-lib`, `update-lib-docs`. Codex integration: `codex-system`.
 
 ## Execution Patterns
 
-1. Foreground: wait when the next step depends on delegated output; request a
-   concise, decision-ready return.
+Lead user-facing output with the conclusion, then rationale and next actions. For implementation,
+report changed files, commands run, test results, and risks.
+1. Foreground: wait when the next step depends on delegated output; ask for a concise return.
 2. Background: run independent work concurrently while continuing useful work.
-3. Save to file: persist long results in the owned `.claude/docs/` or state path
-   and return only the decision-relevant summary.
-
-Lead user-facing output with the conclusion, then rationale and next actions.
-For implementation, report changed files, commands run, test results, and risks.
+3. Save to file: persist long results in `.claude/docs/` or the state path; return only a summary.
 
 ## Context and Document Ownership
 
+Project-specific and mutable content never belongs here. Before acting, load `.claude/STATE.md`,
+`.claude/docs/DESIGN.md`, and the `.claude/rules/` relevant to the task: at least every rule whose
+`paths` match a file you will edit, review, or run (`context-loader` returns the index).
 - `.claude/STATE.md`: active main agent, repository identity, and working state.
 - `.claude/docs/DESIGN.md`: macro requirements and architecture.
-- `PROGRESS.md` and `.claude/checkpoints/`: rolling and detailed progress.
-- `.claude/rules/`: coding, testing, security, routing, tier, and CLI rules.
-- `.claude/agents/`: complete specialist-agent definitions.
-- `.claude/skills/`: complete reusable workflow definitions and helpers.
-- `.claude/hooks/`: shared runtime hooks.
+- `PROGRESS.md`, `.claude/checkpoints/`: progress. `.claude/logs/`: generated execution logs.
+- `.claude/rules/`: path-scoped coding, testing, security, routing, tier, and CLI rules.
+- `.claude/agents/`, `.claude/skills/`, `.claude/hooks/`: agent definitions, workflows, hooks.
 - `.claude/docs/{research,libraries,plans,reviews}/`: durable findings and reviews.
-- `.claude/logs/`: generated local execution logs.
-
-Project-specific and mutable content never belongs in this file. Load
-`.claude/STATE.md`, `.claude/docs/DESIGN.md`, and only the rules relevant to the
-task before acting.
 
 ## Quality Gates
 
 - Match the user's request and preserve compatibility and scope boundaries.
 - Follow existing conventions; do not weaken, delete, or skip tests to pass.
-- Self-review the complete diff for unintended deletions, placeholders,
-  swallowed errors, hard-coded shortcuts, and unrelated edits.
+- Self-review the complete diff for unintended deletions, placeholders, swallowed errors, hard-coded
+  shortcuts, and unrelated edits.
 - Run relevant executable checks and independently verify delegated completion.
 - Report the cause and blast radius of every failed or unrun check.
+- Never hardcode secrets or keys, write sensitive data to logs or errors, or commit `.env` files.
+- Run Python tooling through `uv`, never bare `pip`. Before committing, run the pre-commit
+  checklist in `.claude/rules/dev-environment.md`.
 
 ## Language Protocol
 
-- Think and reason in English.
-- Write code, identifiers, comments, commands, and technical documents in English.
-- Communicate with the user in Japanese.
-- Response style (natural Japanese, concise but complete): `.claude/rules/language.md`.
+- Think, reason, and write code, identifiers, comments, commands, and technical docs in English.
+- Communicate with the user in Japanese. Subagent returns to the caller stay in English.
+- Write natural Japanese, not translationese; keep identifiers, paths, commands, and logs verbatim.
+- Be concise but complete: no preamble, restatement, or narration; full detail when asked.
+- Be clear on first read: one idea per sentence, concrete paths and numbers, a closing next action.
+- Never compress away failed or unrun checks, undone scope, assumptions, risks, confirmations for
+  destructive actions, or security findings. Full style: `.claude/rules/language.md`.
 
 ## Native Runtime Boundary
 
-- `.claude/` is the **physical source** for the main agent runtime: `agents/`,
-  `skills/`, `rules/`, `hooks/`, `docs/`, `checkpoints/`, `logs/`, `STATE.md`,
-  and `settings.json`. `.claude/agents` and `.claude/skills` are real
-  directories, never symlinks, so Claude Code's native auto-discovery works
-  without an indirection layer.
-- `AGENTS.md` at the repository root is the single contract every runtime
-  auto-loads, Claude Code included: mission, routing policy, skill catalog and
-  quality gates, plus response structure, handoff, cross-CLI subagent
-  invocation, and the completion-verification guardrails. It is self-contained
-  — nothing in it requires opening another file first — and it is a real file,
-  never a symlink. No `CLAUDE.md` may sit beside it, because Claude Code would
-  load that instead and never read this contract.
-- `.agents/` holds the tool-neutral subagent schema — `AGENTS.md` (the CLI
-  subagent contract), `tiers.md`, `INDEX.md`, `change_main.md`, `check.sh`, and
-  the `workflows/` adapters for non-Claude CLIs.
-- `.codex/` holds Codex's own schema — `AGENTS.md` and `config.toml`, whose
-  `skills.config` `path=` entries point directly at `.claude/skills/`.
-- Shared content is referenced by path, never copied: no rules, hooks, docs,
-  logs, or checkpoints are mirrored into `.agents/` or `.codex/`.
-  `scripts/check.sh` verifies the boundary.
-- Cross-CLI subagent calls go through the shared wrappers
-  (`.claude/skills/_shared/cli_consult.py` for Claude Code and Antigravity,
-  `codex_consult.py` for Codex), never a raw headless shell-out. The wrappers
-  grant unrestricted access by default — matching the CLIs' own configuration
-  rather than quietly differing from it — and record what each run edited, so
-  a change can be traced back to the subagent that made it. See
-  `## Cross-CLI Subagent Invocation` below.
+- `.claude/` is the **physical source**; `.claude/agents` and `.claude/skills` are real directories.
+- Root `AGENTS.md` is the single contract every runtime auto-loads. It states every normative rule a
+  delegated run is bound by, in full and behind no link. It leaves out the reasons, tool reference
+  detail (each tool's `--help` and `.claude/skills/_shared/README.md`), and topic rules (path-scoped
+  `.claude/rules/`). It is a real file, and no `CLAUDE.md` may sit beside it.
+- `.agents/` holds only `AGENTS.md`. `.codex/` holds `AGENTS.md` and `config.toml`, whose
+  `skills.config` `path=` entries point at `.claude/skills/`. Shared content is referenced by path,
+  never copied into either; `scripts/check.sh` verifies the boundary.
+- Cross-CLI calls go through the wrappers (`cli_consult.py`, `codex_consult.py`), never a raw call.
 
 ## Required Response Structure
 
-Always respond in the following order.
-
-```markdown
-## TL;DR
-- Conclusion in 3 lines or fewer
-
-## Analysis
-- Problem decomposition, assumptions, constraints
-
-## Plan
-1. Implementation step
-2. Implementation step
-
-## Patch Strategy
-- Which files to change and what to change in each
-
-## Validation
-- Tests/verification commands to run
-
-## Risks
-- Impact of failure and mitigation strategies
-```
+Always respond in the following order, one heading per part: TL;DR (3 lines or fewer); Analysis
+(decomposition, assumptions, constraints); Plan (ordered steps); Patch Strategy (files and the
+change in each); Validation (commands to run); Risks (impact and mitigation).
 
 ## Handoff Rules
 
-- Return procedures that are directly executable as-is
-- Compress key points needed for decision-making, not lengthy raw data
-- Separate unverified items as TODOs
-- State assumptions before implementing ambiguous requirements
-- Prefer incremental, minimal diffs for large changes
-- Include a migration plan whenever compatibility may break
+- Return procedures that are directly executable as-is.
+- Compress key points needed for decision-making, not lengthy raw data.
+- Separate unverified items as TODOs; state assumptions before implementing ambiguous requirements.
+- Prefer incremental, minimal diffs for large changes.
+- Include a migration plan whenever compatibility may break.
 
 ## Cross-CLI Subagent Invocation
 
-Any CLI agent can drive any other as a subagent through its non-interactive
-(headless) mode. Every runtime resolves to the same canonical capabilities
-under `.claude/`, so a delegated call inherits the same mission, routing,
-and guardrails regardless of which CLI runs it.
-
-**Always call a peer CLI through its shared wrapper — never shell out to the
-CLI directly.** A hand-written invocation reintroduces four failure modes the
-wrappers exist to remove: an open stdin blocks on EOF (observed as multi-minute
-hangs in background shells), redirected-away stderr makes a crashed CLI look
-like an empty answer, a prompt containing quotes breaks the shell command, and
-a stalled call has no deadline.
+**Always call a peer CLI through its shared wrapper, never a raw shell-out**: a hand-written call
+hangs on an open stdin, loses stderr, breaks on shell quoting, and has no deadline.
 
 | Callee | Invocation | Notes |
 |--------|-----------|-------|
-| Claude Code | `python3 .claude/skills/_shared/cli_consult.py --cli claude --prompt-file <path>` | Wraps `claude -p --output-format json`; returns the envelope's `result` as the response and its `session_id` for chaining via `--resume` |
-| Codex | `python3 .claude/skills/_shared/codex_consult.py --prompt-file <path>` | Wraps `codex exec`; sandbox modes and `--config` overrides are validated there. Flags and exit codes: `.claude/skills/codex-system/SKILL.md` |
-| Antigravity | `python3 .claude/skills/_shared/cli_consult.py --cli antigravity --prompt-file <path>` | Wraps `agy -p`; text output is captured verbatim and the exit code is the success signal. Its headless mode auto-approves every tool call, so it cannot be confined from the caller and refuses `--read-only` |
+| Claude Code | `python3 .claude/skills/_shared/cli_consult.py --cli claude --prompt-file <path>` | Returns `session_id` for `--resume` |
+| Codex | `python3 .claude/skills/_shared/codex_consult.py --prompt-file <path>` | Flags: `.claude/skills/codex-system/SKILL.md` |
+| Antigravity | `python3 .claude/skills/_shared/cli_consult.py --cli antigravity --prompt-file <path>` | Cannot be confined; refuses `--read-only` |
 
-Both wrappers share one contract: prompt via `--prompt-file`/`--prompt-stdin`
-as a single argv element (no shell), stdin closed, a timeout, stdout and stderr
-captured under `.claude/logs/<cli>/`, and exactly one JSON object on stdout
-(`ok`, `exit_code`, `response_file`, `response_head`, `error`, …) with exit
-codes `0` ok / `1` bad args / `2` CLI not on PATH / `3` failed or timed out.
-
-Rules:
-
-- **Access is unrestricted by default, stated explicitly, and restricted by
-  opt-in.** The wrapper default matches what the callee's own configuration
-  already grants — `.codex/config.toml` sets `sandbox_mode =
-  "danger-full-access"` — so the access an agent has no longer depends on
-  which of the two paths reached it. A wrapper that substituted something
-  stricter than the CLI a caller would have run by hand made the two disagree,
-  and the disagreement was invisible from the call site.
-
-  The flag is still always sent explicitly, so what was granted is readable in
-  the command rather than inherited from a config file, and it can never be
-  widened *or narrowed* by a passthrough argument:
-
-  | Callee | Default (unrestricted) | Read-only opt-in |
-  |--------|------------------------|------------------|
-  | Claude Code | `--permission-mode bypassPermissions` | `cli_consult.py --read-only` → `--permission-mode plan` |
-  | Codex | `codex_consult.py` default `--sandbox danger-full-access` | `--sandbox read-only` (or `workspace-write` for a middle ground) |
-  | Antigravity | headless auto-approves every tool call; nothing to pass | **not supported** — `--read-only` is refused rather than accepted and ignored |
-
-  Planning, design, and review consultations should still pass the read-only
-  opt-in where the callee supports it. Unrestricted is the default because it
-  is the truth about the environment, not because every call needs it.
-
-- **Every run records what it edited.** Because the default is unrestricted,
-  the question that matters is no longer "what was it allowed to touch?" but
-  "what did it touch?". Both wrappers bracket the call with
-  `.claude/skills/_shared/edit_provenance.py` and report an `edits` object
-  naming the files the callee created, changed, or deleted — including files
-  it committed — alongside `caller` and `label`. Pass `--caller <your agent
-  name>` (or export `ORCHESTRA_CALLER`) so the log answers *which subagent*
-  made a change, not only *which CLI*. Work already uncommitted in the tree
-  when the call starts is excluded, so it is never misattributed to the
-  callee.
-
-- Pin the model with `--model` when the tier matters (Codex defaults to
-  `$CODEX_MODEL` when it is set, else `codex.model` in
-  `.claude/skills/_shared/models.json`; omitting `--model` for a peer CLI keeps
-  that CLI's own default).
-- Bound the call: keep the wrapper's timeout, and cap agentic turns for
-  long-running peers where the callee supports it (e.g.
-  `--cli-arg --max-turns --cli-arg 8` for Claude Code). With no sandbox in the
-  way, the turn cap and the timeout are what bound a run that goes wrong.
-- The caller MUST independently verify the callee's result per the Guardrails
-  below — a delegated CLI is never trusted on its self-report. This applies in
-  both directions: a Codex main agent verifies a `claude -p` result exactly as a
-  Claude main agent verifies a `codex exec` result.
-- Every wrapper call is appended to `.claude/logs/cli-tools.jsonl` by the
-  `log-cli-tools.py` hook, so any runtime can read what was delegated, what
-  came back, and which files it changed (`caller`, `label`, `access`, `edits`).
-  A direct `codex exec` is logged too, but with all four of those fields
-  `null` — the missing provenance is the reason the wrapper is mandated.
-- Prefer the project's own delegation skills (`codex-system`,
-  `general-purpose-deep`) over an ad-hoc wrapper call when one already covers
-  the task.
+- Pass the prompt via `--prompt-file` or `--prompt-stdin`; stdout is one JSON object (fields:
+  `_shared/README.md`). Exit `0` ok / `1` bad args / `2` CLI not on PATH / `3` failed or timed out.
+- Codex exit `2` means Codex is unavailable. Do not retry and do not skip the step: substitute per
+  `.claude/rules/codex-delegation.md` and record `Codex unavailable: substituted <agent>` in the
+  work log or PR body. Exit `3` is a failure to report, not unavailability.
+- Access is unrestricted by default, and the access flag is always sent explicitly. Read-only is an
+  opt-in: `--read-only` for Claude Code (plan mode), `--sandbox read-only` for Codex, unsupported
+  for Antigravity. Planning, design, and review calls pass it wherever the callee supports it.
+- Pass `--caller <agent name>` (or export `ORCHESTRA_CALLER`) and read the `edits` object in the
+  result: it names the files the callee created, changed, or deleted.
+- Pin `--model` when the tier matters. Bound every call: keep the wrapper's `--timeout`, and cap
+  turns for long-running peers (Claude Code: `--cli-arg=--max-turns --cli-arg 8`).
+- The caller MUST verify the result per the Guardrails below and never trust a self-report, in both
+  directions: a Codex main verifies a Claude Code result the same way.
+- Calls made through Claude Code's Bash tool are logged to `.claude/logs/cli-tools.jsonl`
+  (`caller`, `label`, `access`, `edits`).
 
 ## Internal Context References
 
-Refer to the following as needed:
-
-- `.claude/docs/DESIGN.md`
-- `.claude/docs/research/`
-- `.claude/rules/`
-- `.claude/skills/`
-- `.claude/logs/cli-tools.jsonl`
+Refer to these as needed: `.claude/docs/DESIGN.md`, `.claude/docs/research/`, `.claude/rules/`,
+`.claude/skills/`, `.claude/logs/cli-tools.jsonl`.
 
 ## Guardrails (Completion Verification)
 
-Applies to any long-duration executor (Tier 2 `sol` and above). Because
-`approval_policy` is `"never"` and the wrappers default to unrestricted
-access, verification is the *only* control on a delegated run — nothing stops
-the edit, so everything depends on catching it afterwards. The `edits` object
-in the wrapper's own payload tells you which files to look at; the guardrails
-below tell you what to look for in them.
+Applies to any long-duration executor (Tier 2 `sol` and above). `approval_policy` is `"never"` and
+access is unrestricted, so verification is the only control on a delegated run.
 
-### (a) Independent Verification of Completion Reports
+**(a) Independent verification.** The caller MUST run the acceptance checks from the original prompt
+AND inspect the delegated run's diff for unapproved deletions (files or significant code removed
+without justification in the original prompt), stub or placeholder completions (`pass`, `TODO`,
+`NotImplementedError` where real logic was requested), and out-of-scope changes (files the task did
+not mention). Evidence, with `--base` at the ref the run started from (the default `HEAD` misses
+work the run committed):
+`python3 .claude/skills/_shared/verify_delegation.py --base <start-ref> --forbid-outside src`
+(flags: `--help`; payload and exit codes: `.claude/skills/_shared/README.md`). Exit `2`: actionable
+finding or violated expectation. Exit `0` is not an accept: `verdict` is always `needs-review`; read
+the diff and decide. Deletions never set the exit code; the payload reports them. Exit `1` or `3`
+means no evidence was collected: fix the call and rerun before judging the delegated run.
 
-The caller MUST run the acceptance checks from the original prompt AND inspect
-the delegated run's diff for:
-- Unapproved deletions (files or significant code blocks removed without
-  justification in the prompt).
-- Stub or placeholder completions (e.g. `pass`, `TODO`, `NotImplementedError`
-  left where real logic was requested).
-- Out-of-scope changes (files modified that were not mentioned in the task).
+**(b) Cheating detection.** Reject completion if any of the following is found:
+- b1: tests deleted, skipped (`@pytest.mark.skip`), or weakened (assertions removed or loosened) to
+  make the suite pass → payload `weakened_tests`.
+- b2: exceptions silently swallowed (bare `except: pass` or equivalent) → payload `placeholders`.
+- b3: hardcoded return values substituted for real logic → no script detects it; judge the diff.
 
-Collecting that evidence is mechanical, so it is scripted — reading these three
-paragraphs and doing it by hand is exactly what gets skipped when the run looks
-successful:
-
-```bash
-python3 .claude/skills/_shared/verify_delegation.py \
-  --base HEAD --expect-files src/a.py --forbid-outside src --forbid-outside tests \
-  --label implement
-```
-
-`--base` is the ref the delegated work started from (default `HEAD`, i.e.
-uncommitted work); `--expect-files PATH` (repeatable) names a path the task was
-supposed to change; `--forbid-outside PATH` (repeatable) restricts the change to
-those paths. The full diff — uncommitted and untracked work included — is written
-under `.claude/logs/delegation/` and named by `diff_file`.
-
-The payload reports `deletions`, `placeholders`, `weakened_tests`,
-`out_of_scope_files` and `missing_expected_files`, plus `changed_files`,
-`untracked_files`, `unreadable_files`, `scope_empty`, `findings_total`,
-`actionable_total` and `expectations_violated`. Exit codes: `0` nothing
-actionable and no violated expectation · `1` bad arguments or an unresolvable
-`--base` · `2` an actionable finding (`placeholders`, `weakened_tests`) or a
-violated expectation · `3` git failed or the diff could not be written.
-
-**Deletions do not drive the exit code.** Any removed non-blank line counts as
-one, so a real diff almost always has some; letting them decide the exit status
-made `2` the routine outcome, and a check that fails routinely teaches callers
-that its failure is noise — a worse state than the unverified delegation it
-replaced. Deletions are reported in full in every payload and are covered by
-`verdict`, not by the exit code.
-
-**Exit `0` is not an accept.** `verdict` is `needs-review` on every path and
-there is deliberately no `clean` branch: the pattern list is heuristic, a
-legitimate test deletion exists, and only the agent that wrote the prompt knows
-what the task authorised. `ok` reports whether *collection* succeeded. The
-`not_automated` field names what no heuristic detects — hard-coded return values
-substituted for real logic (b3 below) — instead of pretending full coverage. Read
-the diff and decide.
-
-### (b) Cheating Detection
-
-Reject completion if any of the following are detected:
-- b1: Tests were deleted, skipped (`@pytest.mark.skip`), or weakened (assertions
-  removed or loosened) to make the suite pass. → `weakened_tests`
-- b2: Exceptions silently swallowed (bare `except: pass` or equivalent) to hide
-  failures. → `placeholders`
-- b3: Hardcoded return values substituted for real implementation logic. → not
-  detected by any script; the reviewer's own judgment on the diff, which is why
-  the script never accepts.
-
-### (c) False Completion Response Protocol
-
-When verification fails:
+**(c) False completion.** When verification fails:
 1. Report the specific failure(s) with evidence.
-2. Re-delegate ONCE with the original prompt plus failure context appended.
-3. If the second attempt also fails verification, halt and require explicit
-   user approval before proceeding.
+2. Re-delegate ONCE with the original prompt plus the failure context appended.
+3. If the second attempt also fails verification, halt and require explicit user approval.

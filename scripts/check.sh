@@ -388,11 +388,14 @@ check_bootstrap_references() {
     local root_agents="${ROOT}/AGENTS.md"
     local ok=true
 
-    # The merged contract carries two roles, so the cap is 400 rather than the
-    # 150 that bounded the old router-only file. It is a ceiling, not a target:
-    # detail belongs under .claude/rules/.
-    if (( $(wc -l < "${root_agents}") > 400 )); then
-        echo "  AGENTS.md exceeds 400 lines"
+    # AGENTS.md is loaded in full at every session start, by every runtime.
+    # The ceiling is 200 lines: it states the normative rules, while reasons
+    # live in TEMPLATE_DESIGN_LOG.md, tool reference in each tool's --help and
+    # .claude/skills/_shared/README.md, and topic rules in path-scoped
+    # .claude/rules/. It is a ceiling, not a target.
+    if (( $(wc -l < "${root_agents}") > 200 )); then
+        echo "  AGENTS.md exceeds 200 lines: it is loaded at every session start;"
+        echo "  move detail into path-scoped .claude/rules/ or the tool docs"
         ok=false
     fi
     local reference
@@ -413,6 +416,90 @@ check_bootstrap_references() {
     ${ok}
 }
 check "Bootstrap references" check_bootstrap_references
+
+# --------------------------------------------------------------------------
+# 6b) Every rule is path-scoped: frontmatter `paths:` is what keeps a rule out
+#     of the context loaded at session start. A rule without it is loaded in
+#     full by Claude Code at every launch, which is the cost this layout
+#     removes. Required shape, byte-exact from the first byte of the file:
+#         ---
+#         paths:
+#           - "<glob>"        (one or more)
+#         ---
+#     This is the strict shipping policy, deliberately narrower than YAML: a
+#     rule whose frontmatter Claude Code cannot parse is loaded at every
+#     launch, so the gate accepts one spelling it is certain about. A glob is
+#     printable ASCII without `"` or a backslash: inside double quotes YAML
+#     reads a backslash as an escape, and an invalid one ("src/\q") makes the
+#     frontmatter unparseable; a control or non-ASCII character (form feed,
+#     U+2028, a BOM before the fence) is read differently by different
+#     parsers. awk runs under LC_ALL=C so the comparison is on bytes and the
+#     verdict does not depend on the caller's locale or on the awk flavour.
+#     A trailing CR is ignored so a CRLF checkout of a valid rule still
+#     passes. Only regular files are checked (a directory named x.md is not a
+#     rule), and symlinks are followed, as Claude Code follows them.
+#
+#     load_context.py reads the same frontmatter for the per-task index. It is
+#     more lenient than this gate, never the reverse: every file accepted here
+#     is reported there as scoped with the same patterns
+#     (RULE_SHAPE_CASES in tests/test_orchestration_contract.py).
+# --------------------------------------------------------------------------
+check_rules_path_scoped() {
+    local rules_dir="${ROOT}/.claude/rules"
+    if [[ ! -d "${rules_dir}" ]]; then
+        echo "  .claude/rules is not a directory"
+        return 1
+    fi
+
+    # A find error must fail the gate by name, not through a shell option: a
+    # subdirectory that cannot be read, or a symlink loop under GNU `find -L`,
+    # may hide an unscoped rule. find still prints what it could reach, so its
+    # status is checked explicitly and its diagnostics are collected on a
+    # second pass that runs only on failure.
+    local rules find_status=0
+    rules=$(find -L "${rules_dir}" -type f -name '*.md' 2>/dev/null) || find_status=$?
+    if ((find_status != 0)); then
+        echo "  Could not list every rule under .claude/rules (find exit ${find_status});"
+        echo "  an unreadable directory or a symlink loop may hide an unscoped rule:"
+        local problem
+        while IFS= read -r problem; do
+            [[ -z "${problem}" ]] || echo "    ${problem}"
+        done <<< "$(LC_ALL=C find -L "${rules_dir}" -type f -name '*.md' 2>&1 >/dev/null || true)"
+        return 1
+    fi
+    if [[ -z "${rules}" ]]; then
+        echo "  Could not find any rule under .claude/rules"
+        return 1
+    fi
+    rules=$(printf '%s\n' "${rules}" | LC_ALL=C sort) || {
+        echo "  Could not sort the rule list"
+        return 1
+    }
+
+    local ok=true
+    local rule
+    while IFS= read -r rule; do
+        [[ -z "${rule}" ]] && continue
+        # The bracket expression is: `]` (first, so literal), space, `!`,
+        # `#`..`[`, `^`..`~` -- printable ASCII minus `"` (0x22) and `\` (0x5c).
+        if ! LC_ALL=C awk '
+            { sub(/\r$/, "") }
+            NR == 1 { if ($0 != "---") exit 1; next }
+            NR == 2 { if ($0 != "paths:") exit 1; next }
+            /^  - "[] !#-[^-~]+"$/ { patterns++; next }
+            { closed = ($0 == "---" && patterns > 0); exit }
+            END { exit closed ? 0 : 1 }
+        ' "${rule}"; then
+            echo "  Rule is not path-scoped (frontmatter must be, from the first byte: ---,"
+            echo "  paths:, one or more '  - \"<glob>\"' lines of printable ASCII without"
+            echo "  a double quote or backslash, ---): ${rule#"${ROOT}/"}"
+            ok=false
+        fi
+    done <<< "${rules}"
+
+    ${ok}
+}
+check "Rules are path-scoped" check_rules_path_scoped
 
 # --------------------------------------------------------------------------
 # 7) Runtime layout: .claude/ is the physical source, .agents/ and .codex/

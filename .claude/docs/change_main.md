@@ -15,9 +15,15 @@ available as executors or advisors when their capabilities fit the task.
 - `.claude/` remains the physical source for rules, skills, agent definitions,
   hooks, state, and docs, whichever runtime is main.
 - Root `AGENTS.md` remains the single contract every runtime auto-loads: it
-  carries both the main-agent and the CLI-agent contract. `.agents/AGENTS.md`
-  and `.codex/AGENTS.md` stay short per-runtime adapters. All are real files,
-  and no `CLAUDE.md` exists — Claude Code reads `AGENTS.md` only when none does.
+  carries both the main-agent and the CLI-agent contract, stating every
+  normative rule in full and behind no link. Reasons, tool reference detail,
+  and path-scoped topic rules stay out of it, and it stays at most 200 lines long.
+  `.agents/AGENTS.md` and `.codex/AGENTS.md` stay short per-runtime adapters.
+  All are real files, and no `CLAUDE.md` exists — Claude Code reads `AGENTS.md`
+  only when none does.
+- Every rule under `.claude/rules/` stays path-scoped (frontmatter `paths:`).
+  A runtime that does not load matching rules by itself gets them through
+  `context-loader`.
 - Rules, skills, agent definitions, hooks, state, and docs are not copied into
   `.agents/` or `.codex/`; those directories reference `.claude/` by path.
 - Machine-readable native settings remain in each product's required path and
