@@ -1,3 +1,12 @@
+---
+paths:
+  - "tests/**"
+  - "**/{test_*,*_test}.py"
+  - "**/conftest.py"
+  - "**/*.{test,spec}.{ts,tsx,js,jsx}"
+  - ".claude/skills/_shared/run_tests.py"
+---
+
 # Testing Rules
 
 Guidelines for writing tests.

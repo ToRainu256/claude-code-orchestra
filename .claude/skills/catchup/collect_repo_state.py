@@ -29,6 +29,7 @@ Exit codes:
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -603,17 +604,78 @@ def collect_env(root: Path) -> dict:
     return env
 
 
+def rule_info(path: Path) -> dict:
+    """file_info for a rule, looking past its ``paths:`` frontmatter block.
+
+    A path-scoped rule opens with a ``---`` block, so its first non-empty line
+    is the fence, which says nothing about the rule. Report the first body line
+    (the title) instead; an unterminated block is left as-is.
+    """
+    text, error = read_text(path)
+    if error is not None:
+        return {"present": True, "first_line": None, "error": error}
+    if text is None:
+        return {"present": False, "first_line": None, "error": None}
+    # A UTF-8 BOM would hide the opening fence (and leak into the reported
+    # line); ``splitlines`` already accepts CRLF.
+    lines = text.removeprefix("\ufeff").splitlines()
+    if lines and lines[0].strip() == FRONTMATTER_FENCE:
+        for index in range(1, len(lines)):
+            if lines[index].strip() == FRONTMATTER_FENCE:
+                lines = lines[index + 1 :]
+                break
+    first = next((line.strip() for line in lines if line.strip()), "")
+    return {"present": True, "first_line": first[:FIRST_LINE_LIMIT], "error": None}
+
+
+def discover_rule_files(rules_dir: Path) -> tuple[list[Path], list[str]]:
+    """Find every ``*.md`` file under *rules_dir*; return ``(files, errors)``.
+
+    Symlinked directories are followed, as Claude Code follows them, and each
+    directory is entered once per resolved real path so a link pointing back up
+    the tree cannot loop. A directory that cannot be listed is reported rather
+    than skipped silently.
+    """
+    found: list[Path] = []
+    errors: list[str] = []
+
+    def on_error(exc: OSError) -> None:
+        where = exc.filename or str(rules_dir)
+        errors.append(f"cannot list {where}: {type(exc).__name__}: {exc}")
+
+    seen = {os.path.realpath(rules_dir)}
+    for current, dirnames, filenames in os.walk(
+        rules_dir, followlinks=True, onerror=on_error
+    ):
+        kept: list[str] = []
+        for dirname in sorted(dirnames):
+            real = os.path.realpath(os.path.join(current, dirname))
+            if real not in seen:
+                seen.add(real)
+                kept.append(dirname)
+        dirnames[:] = kept
+        for filename in filenames:
+            path = Path(current) / filename
+            if filename.endswith(".md") and path.is_file():
+                found.append(path)
+    return found, errors
+
+
 def collect_rules(root: Path) -> dict:
-    """List rule files with their first line."""
+    """List rule files (recursively) with their first body line.
+
+    ``file`` is the path relative to ``.claude/rules/``, so same-named rules in
+    different subdirectories stay distinguishable.
+    """
     rules_dir = root / ".claude" / "rules"
     if not rules_dir.is_dir():
-        return {"present": False, "items": []}
+        return {"present": False, "items": [], "errors": []}
+    discovered, errors = discover_rule_files(rules_dir)
+    names = sorted(path.relative_to(rules_dir).as_posix() for path in discovered)
     return {
         "present": True,
-        "items": [
-            {"file": path.name, **file_info(path)}
-            for path in sorted(rules_dir.glob("*.md"))
-        ],
+        "items": [{"file": name, **rule_info(rules_dir / name)} for name in names],
+        "errors": errors,
     }
 
 

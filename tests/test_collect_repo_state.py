@@ -395,6 +395,94 @@ def test_an_unreadable_rule_file_is_reported_not_blank(project: Path) -> None:
     assert items[0]["first_line"] is None
 
 
+def test_a_rule_is_named_by_its_title_not_its_frontmatter_fence(project: Path) -> None:
+    """Path-scoped rules open with a ``paths:`` block; the fence names nothing."""
+    rules = project / ".claude" / "rules"
+    (rules / "team").mkdir(parents=True)
+    (rules / "scoped.md").write_text(
+        '---\npaths:\n  - "src/**"\n---\n\n# Scoped Rule\n\nBody.\n',
+        encoding="utf-8",
+    )
+    (rules / "plain.md").write_text("# Plain Rule\n", encoding="utf-8")
+    (rules / "team" / "scoped.md").write_text(
+        "---\npaths: lib/**\n---\n# Nested Rule\n", encoding="utf-8"
+    )
+    (rules / "unterminated.md").write_text(
+        "---\npaths:\n\n# Never Closed\n", encoding="utf-8"
+    )
+
+    items = json.loads(run(project).stdout)["rules"]["items"]
+    named = {item["file"]: item["first_line"] for item in items}
+
+    assert named == {
+        "plain.md": "# Plain Rule",
+        "scoped.md": "# Scoped Rule",
+        "team/scoped.md": "# Nested Rule",
+        "unterminated.md": "---",
+    }
+    assert [item["file"] for item in items] == sorted(named)
+
+
+def test_a_bom_or_crlf_rule_is_still_named_by_its_title(project: Path) -> None:
+    """A UTF-8 BOM used to hide the fence, so the rule was reported as
+    `﻿---`."""
+    rules = project / ".claude" / "rules"
+    rules.mkdir(parents=True)
+    text = '---\npaths:\n  - "src/**"\n---\n\n# Windows Rule\n'
+    (rules / "bom.md").write_bytes(b"\xef\xbb\xbf" + text.encode())
+    (rules / "crlf.md").write_bytes(text.replace("\n", "\r\n").encode())
+    (rules / "both.md").write_bytes(
+        b"\xef\xbb\xbf" + text.replace("\n", "\r\n").encode()
+    )
+    (rules / "bom-plain.md").write_bytes(b"\xef\xbb\xbf# Plain\r\n")
+
+    items = json.loads(run(project).stdout)["rules"]["items"]
+
+    assert {item["file"]: item["first_line"] for item in items} == {
+        "bom.md": "# Windows Rule",
+        "crlf.md": "# Windows Rule",
+        "both.md": "# Windows Rule",
+        "bom-plain.md": "# Plain",
+    }
+
+
+def test_rules_in_symlinked_directories_are_listed_and_cycles_end(
+    project: Path,
+) -> None:
+    rules = project / ".claude" / "rules"
+    rules.mkdir(parents=True)
+    (rules / "local.md").write_text("# Local\n", encoding="utf-8")
+    shared = project / "shared-rules"
+    shared.mkdir()
+    (shared / "shared.md").write_text(
+        '---\npaths: "lib/**"\n---\n# Shared\n', encoding="utf-8"
+    )
+    (rules / "linked").symlink_to(shared, target_is_directory=True)
+    (shared / "loop").symlink_to(rules, target_is_directory=True)
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--project-root",
+            str(project),
+            "--claude-home",
+            str(project / "claude-home"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    rules_report = json.loads(result.stdout)["rules"]
+
+    assert {item["file"]: item["first_line"] for item in rules_report["items"]} == {
+        "linked/shared.md": "# Shared",
+        "local.md": "# Local",
+    }
+    assert rules_report["errors"] == []
+
+
 def test_help_exits_zero_and_documents_project_root() -> None:
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True

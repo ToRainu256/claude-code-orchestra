@@ -70,7 +70,10 @@ Top-level JSON keys:
 - `identity` — `README.md`, `AGENTS.md`, `pyproject.toml` presence + first line,
   plus `identity.state` with `main_agent`, `current_project`,
   `current_feature`, `current_bug_fix` read from `.claude/STATE.md`.
-- `rules` — `{present, items[{file, first_line}]}`.
+- `rules` — `{present, items[{file, first_line}], errors}`. `file` is relative
+  to `.claude/rules/` (subdirectories and symlinked directories included);
+  `first_line` is the first line after the rule's `paths:` frontmatter, i.e.
+  its title. `errors` names any directory that could not be listed.
 - `skills` — `{present, items[{name, short_description, file}],
   frontmatter_errors}`.
 - `agents` — `{present, items[{name, specialization, model, file}],

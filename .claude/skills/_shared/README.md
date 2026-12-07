@@ -201,3 +201,112 @@ Writing a user-owned document by hand with Edit/Write instead of through one of
 these writers skips all four guarantees at once. That is why the destructive
 steps of `/checkpointing` and `/catchup` are scripts now rather than prose plus
 an approval prompt.
+
+## Delegation Tool Reference
+
+Root `AGENTS.md` states the rules a caller is bound by (`## Cross-CLI Subagent
+Invocation`, `## Guardrails (Completion Verification)`). It is loaded in full at
+every session start, so the reference detail those rules rely on lives here and
+in each tool's `--help`: flags, payload fields, exit codes, and the reasons
+behind them.
+
+### Consult wrappers (`cli_consult.py`, `codex_consult.py`)
+
+Both wrappers share one contract: the prompt arrives via `--prompt-file` or
+`--prompt-stdin` and is passed as a single argv element (no shell), stdin is
+closed, the call has a timeout (`--timeout`, default 900 s for `cli_consult.py`),
+and the prompt, stdout, and stderr are captured under `.claude/logs/<cli>/`. A
+hand-written invocation reintroduces the four failure modes this removes: an
+open stdin blocks on EOF (observed as multi-minute hangs in background shells),
+redirected-away stderr makes a crashed CLI look like an empty answer, a prompt
+containing quotes breaks the shell command, and a stalled call has no deadline.
+
+| Payload field | Meaning |
+|---------------|---------|
+| `ok`, `exit_code`, `error` | Whether the callee exited `0` and its output was saved and verified; never a statement about the quality of the work |
+| `cli` (`cli_consult.py`), `model` | The callee and the model it ran on |
+| `sandbox` (`codex_consult.py`), `write_access` | The access that was granted, as sent on the command line |
+| `caller`, `label` | Who asked (`--caller` or `ORCHESTRA_CALLER`) and for what (`--label`) |
+| `edits` | Files the callee created, changed, or deleted, committed work included; work already uncommitted when the call started is excluded, so it is never misattributed |
+| `session_id` (`cli_consult.py --cli claude`) | Pass to `--resume` to continue the same session |
+| `timed_out`, `duration_sec` | Whether the deadline fired, and the wall-clock time |
+| `prompt_file`, `response_file`, `stderr_file` | Captured prompt, full response, and stderr (non-null whenever the callee wrote to it) |
+| `response_verified`, `response_chars`, `response_head` | The saved response was re-read; its size; a ~400-character preview only |
+| `artifacts`, `warning` | Log files this run wrote; a non-fatal note (`codex_consult.py`) |
+
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | The callee exited `0`, reported no error, and its output was saved and verified |
+| `1` | Bad arguments: missing or duplicate prompt source, unreadable prompt file, rejected passthrough argument, a flag the chosen CLI does not support, or no model to use (Codex) |
+| `2` | The callee CLI is not on `PATH`. For Codex this is "Codex unavailable": substitute per `.claude/rules/codex-delegation.md` |
+| `3` | The callee failed, reported an error, or timed out, or a log file could not be written |
+
+Access is always sent explicitly, so what was granted is readable in the command
+rather than inherited from a config file. `--cli-arg` refuses the callee's
+permission, approval, allowed/disallowed-tools and sandbox flags, so a
+passthrough argument cannot replace the access flag the wrapper sends. It can still narrow what the callee does in
+other ways (`--cli-arg=--tools --cli-arg Read` limits a Claude Code peer to one
+tool), which is not the same as the read-only opt-in:
+
+| Callee | Default (unrestricted) | Read-only opt-in |
+|--------|------------------------|------------------|
+| Claude Code | `--permission-mode bypassPermissions` | `cli_consult.py --read-only` → `--permission-mode plan` |
+| Codex | `codex_consult.py` default `--sandbox danger-full-access` | `--sandbox read-only` (or `workspace-write` for a middle ground) |
+| Antigravity | Headless mode auto-approves every tool call; nothing to pass | Not supported: `--read-only` is refused rather than accepted and ignored |
+
+Other flags:
+
+- `--model`: Codex defaults to `$CODEX_MODEL` when it is set, else `codex.model`
+  from the project's `.claude/models.local.json`, else `codex.model` in
+  `models.json`; omitting it for a peer CLI keeps that CLI's own default.
+- `--cli-arg ARG` (`cli_consult.py`, repeatable) forwards one native argument. A
+  value that starts with `-` must use the `=` form, which is what argparse can
+  read: `--cli-arg=--max-turns --cli-arg 8`.
+
+A wrapper call that runs through Claude Code's Bash tool is appended to
+`.claude/logs/cli-tools.jsonl` by the `log-cli-tools.py` hook with `caller`,
+`label`, `access`, and `edits`, provided the command line names its prompt
+source (`--prompt-file` or `--prompt-stdin`). A `codex_consult.py` call that
+passes only `--label` and relies on the default prompt path is valid but leaves
+no entry, so always pass the prompt source explicitly. The hook fires on Bash
+tool calls only, so a wrapper started any other way (a plain terminal, another
+runtime, a script the Bash tool did not launch directly) leaves no entry
+either. A direct `codex exec` run
+through the Bash tool is logged too, but with all four of those fields `null`:
+the missing provenance is one reason the wrapper is mandatory.
+
+### `verify_delegation.py`
+
+| Flag | Meaning |
+|------|---------|
+| `--base REF` | The ref the delegated work started from. Default `HEAD`, which covers uncommitted work; pass the pre-delegation ref when the callee committed |
+| `--expect-files PATH` | Repeatable. A path the task was supposed to change |
+| `--forbid-outside PATH` | Repeatable. Restricts the change to these paths |
+| `--label SLUG` | Names the captured diff under `.claude/logs/delegation/` |
+
+| Payload field | Meaning |
+|---------------|---------|
+| `ok` | Evidence collection succeeded. Not an accept |
+| `verdict` | Always `needs-review`; there is deliberately no `clean` branch |
+| `deletions` | Every file with removed non-blank lines. Reported, never actionable alone |
+| `placeholders` | Stubs, `TODO` markers, and swallowed exceptions in added lines (Guardrail b2) |
+| `weakened_tests` | Deleted test files, removed assertions, added skips (Guardrail b1) |
+| `out_of_scope_files`, `missing_expected_files`, `scope_empty` | Violated `--forbid-outside` / `--expect-files` expectations, and an empty diff |
+| `changed_files`, `untracked_files`, `unreadable_files` | The scope that was examined |
+| `findings_total`, `actionable_total`, `expectations_violated` | Counts behind the exit code |
+| `not_automated` | What no heuristic detects: hard-coded return values (Guardrail b3) |
+| `diff_file` | The diff of tracked files against `--base`, uncommitted work included. Untracked files appear as a trailing list of paths only (`# untracked files (scanned as additions)`), without their contents: open each new file to review it |
+
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | Nothing actionable and no violated expectation. Not an accept |
+| `1` | Bad arguments, or a `--base` that does not resolve |
+| `2` | An actionable finding (`placeholders`, `weakened_tests`) or a violated expectation |
+| `3` | git failed or timed out, or the diff could not be written |
+
+Deletions do not drive the exit code. Any removed non-blank line counts as one,
+so a real diff almost always has some; letting them decide the exit status made
+`2` the routine outcome, and a check that fails routinely teaches callers that
+its failure is noise. Exit `0` is not an accept either: the pattern list is
+heuristic, a legitimate test deletion exists, and only the agent that wrote the
+prompt knows what the task authorised.

@@ -1,3 +1,20 @@
+---
+paths:
+  - "**/*.{py,pyi,ts,tsx,js,jsx,mjs,cjs,go,rs,java,kt,rb,php,cs,swift,c,cc,cpp,h,hpp,sh}"
+  - ".claude/**/*.{py,sh}"
+  - "**/*.sql"
+  - "**/.env*"
+  - ".claude/settings*.json"
+  - ".codex/config.toml"
+  - "**/.mcp.json"
+  - "**/{.npmrc,.pypirc,.netrc}"
+  - ".github/workflows/**"
+  - ".github/actions/**"
+  - "**/.gitlab-ci.yml"
+  - "**/docker-compose*.{yml,yaml}"
+  - "**/{pyproject.toml,requirements*.txt,package.json,Dockerfile}"
+---
+
 # Security Rules
 
 Security checklist to always verify when writing code.
